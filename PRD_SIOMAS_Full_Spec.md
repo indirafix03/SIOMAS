@@ -42,7 +42,7 @@ Aplikasi dibangun menggunakan **Arsitektur 3-Tier Decoupled (RESTful Client-Serv
    * Styling: Custom CSS Modules & variabel Design System SIOMAS.
    * State Management: Client-side state untuk JWT Token (`siomas_token`), Role-Based Portal (`Anggota`, `Pengurus Divisi`, `Ketua UKM`), dan UI feedback real-time.
 2. **Business/Application Layer (Backend):**
-   * Runtime & Framework: **Node.js + Express.js REST API** ([Backend-Express/server.js](file:///d:/Indi/Semester%205/PPL/siomas-flask/siomas-flask/Backend-Express/server.js)) yang melayani seluruh Use Case (`UC-01` s/d `UC-12`) secara modular *(serta kompatibel penuh dengan modul Python Flask fallback di `Backend/`)*.
+   * Runtime & Framework: **Node.js + Express.js REST API** ([Backend-Express/server.js](file:///d:/Indi/Semester%205/PPL/siomas/siomas/Backend-Express/server.js)) yang melayani seluruh Use Case (`UC-01` s/d `UC-12`) secara modular melalui 8 file rute di `Backend-Express/routes/`.
    * ORM & Database Abstraction: **Sequelize ORM + `pg` Connection Pool** yang terhubung langsung ke **Neon Cloud Serverless PostgreSQL (`siomas_db`)**.
    * Otentikasi: Stateless JWT (`jsonwebtoken`) dengan masa berlaku 24 jam (`NFR-SEC-03`).
    * Enkripsi Kata Sandi: Hashing satu arah menggunakan `bcryptjs` (`NFR-SEC-02`).
@@ -51,17 +51,17 @@ Aplikasi dibangun menggunakan **Arsitektur 3-Tier Decoupled (RESTful Client-Serv
    * Kompresi Bundel Arsip (`UC-10`): Modul **Archiver** (`archiver('zip')`) untuk streaming unduhan bundel dokumen `.ZIP` (`GET /api/v1/documents/bundle`).
 3. **Data/Infrastructure Layer:**
    * Basis Data Relasional Cloud: **Neon Cloud PostgreSQL RDBMS (`siomas_db`)** dengan 10 tabel relasional dan View `system_audit_logs`, memungkinkan seluruh anggota tim mengakses basis data yang sama secara *real-time* tanpa kendala perbedaan data lokal.
-   * Storage File: **Server File Storage (`Backend/uploads/` + `multer`)** untuk penyimpanan fisik dokumen PDF/DOCX/ZIP dan poster kegiatan (Batas maks 10 MB per request, mendukung `NFR-PERF-02`).
+   * Storage File: **Server File Storage (`Backend-Express/uploads/` + `multer`)** untuk penyimpanan fisik dokumen PDF/DOCX/ZIP dan poster kegiatan (Batas maks 10 MB per request, mendukung `NFR-PERF-02`).
 
 ### 2.1 Catatan Penyesuaian Arsitektur Implementasi (Deviasi Sadar Terhadap Draf Awal SRS)
 Sebagai bagian dari rekayasa perangkat lunak yang pragmatis pada lingkungan pengembangan dan pengujian lokal, tim pengembang menetapkan penyesuaian arsitektur (*conscious architectural deviation*) berikut tanpa mengurangi satupun kebutuhan fungsional (UC-01 s/d UC-12):
 
 | Komponen Arsitektur | Rancangan Konseptual Awal (SRS) | Implementasi Aktual (SIOMAS Codebase) | Alasan Teknis & Kesetaraan Fungsional |
 | :--- | :--- | :--- | :--- |
-| **Backend Framework & ORM** | Node.js / Express + Sequelize/Prisma | **Python Flask + Flask-SQLAlchemy** | Modularitas Blueprint per Use Case (`uc01`–`uc12`), integrasi Swagger otomatis (`/apidocs`), dan skema ORM yang 100% ekuivalen. |
-| **Antrean & Cron Email (UC-12)** | BullMQ + Redis + `node-cron` + Nodemailer | **Python Daemon Scheduler Thread + `smtplib` + Endpoint Trigger/Webhook** | Menghilangkan ketergantungan instalasi server Redis eksternal di mesin penguji, namun tetap menjalankan logika Attempt-1, Attempt-2 (24 jam), Attempt-3 (48 jam), Auto-Stop saat `Is_Read=True`, serta Webhook SMTP. |
-| **Penyimpanan Berkas & ZIP (UC-10)** | Cloud Storage (AWS S3 / GCS) | **Local Disk Storage (`Backend/uploads/`) + Python `zipfile` (`io.BytesIO`)** | Dapat diuji secara mandiri (*self-contained*) tanpa akun berbayar AWS/GCP, mendukung unggah fisik dan unduh bundel `.ZIP` secara langsung. |
-| **Tabel Audit Log (UC-12)** | `system_audit_logs` (JSON Before/After) | **Tabel `audit_logs` + SQL View `system_audit_logs` (Payload JSON `before` & `after`)** | Menyimpan struktur JSON `{"summary": "...", "before": {...}, "after": {...}}` pada kolom `Detail` serta menyediakan View `system_audit_logs` agar kompatibel dengan kedua penamaan. |
+| **Backend Framework & ORM** | Node.js / Express + Prisma / MySQL | **Node.js + Express.js + Sequelize & `pg` Pool (Neon PostgreSQL)** | Modularitas 8 file routes (`routes/*.js`), integrasi Swagger UI otomatis (`/apidocs`), dan koneksi Neon Serverless PostgreSQL. |
+| **Antrean & Cron Email (UC-12)** | BullMQ + Redis + `node-cron` | **`node-cron` (Setiap 1 Jam) + Nodemailer SMTP + Endpoint Trigger/Webhook** | Menghilangkan ketergantungan instalasi server Redis eksternal di mesin penguji, namun tetap menjalankan logika Attempt-1, Attempt-2 (24 jam), Attempt-3 (48 jam), Auto-Stop saat `is_read = 1`, serta Webhook SMTP. |
+| **Penyimpanan Berkas & ZIP (UC-10)** | Cloud Storage (AWS S3 / GCS) | **Local Disk Storage (`Backend-Express/uploads/`) + `multer` + `archiver` (`.ZIP`)** | Dapat diuji secara mandiri (*self-contained*) tanpa akun berbayar AWS/GCP, mendukung unggah fisik maks. 10 MB dan streaming unduh bundel `.ZIP` secara langsung. |
+| **Tabel Audit Log (UC-12)** | `system_audit_logs` (JSON Before/After) | **Tabel `audit_logs` (`detail_perubahan` `JSONB`) + SQL View `system_audit_logs`** | Menyimpan struktur JSONB `{"summary": "...", "before": {...}, "after": {...}}` pada kolom `detail_perubahan` serta menyediakan View `system_audit_logs`. |
 
 ---
 
@@ -85,144 +85,137 @@ Sebagai bagian dari rekayasa perangkat lunak yang pragmatis pada lingkungan peng
 
 ## 4. SPESIFIKASI BASIS DATA (DDL SCHEMA & DATA DICTIONARY)
 
-### 4.1 Data Definition Language (DDL MySQL)
+### 4.1 Data Definition Language (DDL Neon PostgreSQL)
 
 ```sql
--- 1. Tabel Users
+-- Tipe ENUM PostgreSQL
+CREATE TYPE enum_user_role AS ENUM ('Ketua', 'Admin', 'Pengurus', 'Anggota');
+CREATE TYPE enum_member_status AS ENUM ('Aktif', 'Alumni', 'Menunggu Verifikasi');
+CREATE TYPE enum_document_category AS ENUM ('LPJ', 'Proposal', 'Sipakamase', 'Surat');
+CREATE TYPE enum_document_status AS ENUM ('Draft', 'Approved', 'Revisi');
+CREATE TYPE enum_email_status AS ENUM ('Terkirim', 'Gagal');
+
+-- 1. Tabel users
 CREATE TABLE users (
-  ID INT NOT NULL AUTO_INCREMENT,
-  Nama VARCHAR(255) NOT NULL,
-  Email VARCHAR(255) NOT NULL UNIQUE,
-  Password_Hash VARCHAR(255) NOT NULL,
-  Role ENUM('Ketua UKM','Pengurus Divisi','Anggota') NOT NULL,
-  Job_Desc VARCHAR(255) DEFAULT NULL,
-  Status_Keanggotaan ENUM('Aktif','Alumni','Menunggu Verifikasi') NOT NULL DEFAULT 'Menunggu Verifikasi',
-  Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
-  Created_By INT DEFAULT NULL,
-  Updated_By INT DEFAULT NULL,
-  PRIMARY KEY (ID)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role enum_user_role NOT NULL,
+  job_desc VARCHAR(255),
+  status_keanggotaan enum_member_status NOT NULL DEFAULT 'Menunggu Verifikasi',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
 
--- 2. Tabel Permissions
+-- 2. Tabel permissions
 CREATE TABLE permissions (
-  ID INT NOT NULL AUTO_INCREMENT,
-  Nama_Akses VARCHAR(100) NOT NULL UNIQUE,
-  Deskripsi VARCHAR(255) DEFAULT NULL,
-  PRIMARY KEY (ID)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  nama_akses VARCHAR(100) NOT NULL UNIQUE,
+  deskripsi VARCHAR(255)
+);
 
--- 3. Tabel Role_Permissions
+-- 3. Tabel role_permissions
 CREATE TABLE role_permissions (
-  ID INT NOT NULL AUTO_INCREMENT,
-  Role ENUM('Ketua UKM','Pengurus Divisi','Anggota') NOT NULL,
-  Permission_ID INT NOT NULL,
-  PRIMARY KEY (ID),
-  CONSTRAINT fk_role_permissions_perm FOREIGN KEY (Permission_ID) REFERENCES permissions(ID) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  role_name enum_user_role NOT NULL,
+  permission_id INTEGER NOT NULL REFERENCES permissions(id) ON DELETE CASCADE
+);
 
--- 4. Tabel Schedules
+-- 4. Tabel schedules
 CREATE TABLE schedules (
-  ID INT NOT NULL AUTO_INCREMENT,
-  Judul_Kegiatan VARCHAR(255) NOT NULL,
-  Kategori VARCHAR(100) DEFAULT NULL,
-  Waktu DATETIME NOT NULL,
-  Lokasi VARCHAR(255) DEFAULT NULL,
-  Keterangan TEXT DEFAULT NULL,
-  Divisi_ID INT DEFAULT NULL,
-  Updated_By INT DEFAULT NULL,
-  PRIMARY KEY (ID),
-  CONSTRAINT fk_schedules_user FOREIGN KEY (Divisi_ID) REFERENCES users(ID) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  judul_kegiatan VARCHAR(255) NOT NULL,
+  kategori VARCHAR(100),
+  waktu TIMESTAMP NOT NULL,
+  lokasi VARCHAR(255),
+  keterangan TEXT,
+  divisi_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
 
--- 5. Tabel Documents
+-- 5. Tabel documents
 CREATE TABLE documents (
-  ID INT NOT NULL AUTO_INCREMENT,
-  Nama_Berkas VARCHAR(255) NOT NULL,
-  Kategori ENUM('LPJ','Proposal','Sipakamase','Surat') NOT NULL,
-  Path_File VARCHAR(255) NOT NULL,
-  Status ENUM('Draft','Approved','Revisi') DEFAULT 'Draft',
-  Is_Deleted TINYINT(1) DEFAULT 0,
-  Uploaded_By INT DEFAULT NULL,
-  Approved_By INT DEFAULT NULL,
-  PRIMARY KEY (ID),
-  CONSTRAINT fk_documents_user FOREIGN KEY (Uploaded_By) REFERENCES users(ID) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  nama_berkas VARCHAR(255) NOT NULL,
+  kategori enum_document_category NOT NULL,
+  path_file VARCHAR(255) NOT NULL,
+  status enum_document_status DEFAULT 'Draft',
+  is_deleted SMALLINT DEFAULT 0,
+  uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- 6. Tabel Announcements
+-- 6. Tabel announcements
 CREATE TABLE announcements (
-  ID INT NOT NULL AUTO_INCREMENT,
-  Judul VARCHAR(255) NOT NULL,
-  Isi TEXT NOT NULL,
-  Is_Important TINYINT(1) DEFAULT 0,
-  Created_By INT DEFAULT NULL,
-  Updated_By INT DEFAULT NULL,
-  Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (ID),
-  CONSTRAINT fk_announcements_user FOREIGN KEY (Created_By) REFERENCES users(ID) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  judul VARCHAR(255) NOT NULL,
+  isi TEXT NOT NULL,
+  is_important SMALLINT DEFAULT 0,
+  created_by INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- 7. Tabel Announcement_Reads
+-- 7. Tabel announcement_reads
 CREATE TABLE announcement_reads (
-  ID INT NOT NULL AUTO_INCREMENT,
-  Announcement_ID INT DEFAULT NULL,
-  User_ID INT DEFAULT NULL,
-  Is_Read TINYINT(1) DEFAULT 0,
-  Read_At DATETIME DEFAULT NULL,
-  PRIMARY KEY (ID),
-  CONSTRAINT fk_announcement_reads_announcement FOREIGN KEY (Announcement_ID) REFERENCES announcements(ID) ON DELETE CASCADE,
-  CONSTRAINT fk_announcement_reads_user FOREIGN KEY (User_ID) REFERENCES users(ID) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  announcement_id INTEGER REFERENCES announcements(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  is_read SMALLINT DEFAULT 0,
+  read_at TIMESTAMP
+);
 
--- 8. Tabel Email_Logs
+-- 8. Tabel email_logs
 CREATE TABLE email_logs (
-  ID INT NOT NULL AUTO_INCREMENT,
-  Announcement_ID INT DEFAULT NULL,
-  User_ID INT DEFAULT NULL,
-  Attempt_Number INT NOT NULL CHECK (Attempt_Number BETWEEN 1 AND 3),
-  Sent_At DATETIME DEFAULT CURRENT_TIMESTAMP,
-  Status_Pengiriman ENUM('Terkirim','Gagal') NOT NULL,
-  PRIMARY KEY (ID),
-  CONSTRAINT fk_email_logs_announcement FOREIGN KEY (Announcement_ID) REFERENCES announcements(ID) ON DELETE CASCADE,
-  CONSTRAINT fk_email_logs_user FOREIGN KEY (User_ID) REFERENCES users(ID) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  announcement_id INTEGER REFERENCES announcements(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  attempt_number INTEGER NOT NULL CHECK (attempt_number BETWEEN 1 AND 3),
+  sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  status_pengiriman enum_email_status NOT NULL
+);
 
--- 9. Tabel InterUKM_Posts
+-- 9. Tabel interukm_posts
 CREATE TABLE interukm_posts (
-  ID INT NOT NULL AUTO_INCREMENT,
-  UKM_Pengirim VARCHAR(255) NOT NULL,
-  Judul VARCHAR(255) NOT NULL,
-  Isi_Pengumuman TEXT NOT NULL,
-  Status_Persetujuan ENUM('Pending','Approved','Rejected') DEFAULT 'Pending',
-  Date DATETIME DEFAULT CURRENT_TIMESTAMP,
-  Created_By INT DEFAULT NULL,
-  Approved_By INT DEFAULT NULL,
-  PRIMARY KEY (ID)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  ukm_pengirim VARCHAR(255) NOT NULL,
+  judul VARCHAR(255) NOT NULL,
+  isi_pengumuman TEXT NOT NULL,
+  status_persetujuan VARCHAR(255) DEFAULT 'Pending',
+  date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
--- 10. Tabel Audit_Logs & View System_Audit_Logs (Menyimpan JSON Before & After)
+-- 10. Tabel audit_logs & View system_audit_logs
 CREATE TABLE audit_logs (
-  ID INT NOT NULL AUTO_INCREMENT,
-  User_ID INT DEFAULT NULL,
-  Aksi VARCHAR(100) NOT NULL,
-  Modul VARCHAR(100) NOT NULL,
-  Detail TEXT DEFAULT NULL COMMENT 'JSON String: {"summary": "...", "before": {...}, "after": {...}}',
-  IP_Address VARCHAR(45) DEFAULT NULL,
-  User_Agent VARCHAR(255) DEFAULT NULL,
-  Created_At DATETIME DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (ID),
-  CONSTRAINT fk_audit_logs_user FOREIGN KEY (User_ID) REFERENCES users(ID) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  aksi VARCHAR(100) NOT NULL,
+  nama_tabel VARCHAR(100) NOT NULL,
+  record_id INTEGER,
+  detail_perubahan JSONB,
+  ip_address VARCHAR(45),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 
 CREATE OR REPLACE VIEW system_audit_logs AS
 SELECT
-  ID,
-  User_ID,
-  Aksi AS Action_Type,
-  Modul AS Target_Table,
-  Detail AS Change_Detail_JSON,
-  IP_Address,
-  User_Agent,
-  Created_At
+  id,
+  user_id,
+  aksi AS action_type,
+  nama_tabel AS target_table,
+  record_id,
+  detail_perubahan AS change_detail_json,
+  ip_address,
+  created_at
 FROM audit_logs;
 ```
 
@@ -231,14 +224,14 @@ FROM audit_logs;
 ## 5. ATURAN BISNIS (BUSINESS RULES) & LOGIKA PEMROSESAN BACKEND
 
 1. **BR-01 (Kelengkapan Dokumen Kegiatan):** Dokumen administrasi kegiatan yang diunggah harus mencakup Proposal, LPJ, dan Bukti Dokumentasi untuk validasi kelengkapan bundel Sipakamase.
-2. **BR-02 (Persetujuan Publikasi Inter-UKM):** Pengumuman/acara yang disiarkan ke Hub Inter-UKM wajib mengantongi persetujuan Ketua UKM (`Status_Persetujuan = True`). Jika belum disetujui, REST API menolak request dan mengembalikan `403 Forbidden`.
-3. **BR-03 (Ketentuan Anti-Spam Email Fatigue):** Notifikasi email hanya dikirim untuk pengumuman yang ditandai "Penting" (`Is_Important = True`). Pengumuman biasa cukup ditampilkan pada dashboard anggota.
-4. **Mekanisme Cron Job Email Terjadwal (`FR-06` / `UC-12`):**
-   * **Attempt 1:** Saat pengumuman penting dipublikasikan, email pertama langsung masuk antrean SMTP Queue.
-   * **Inisialisasi Scheduler:** Cron job berjalan otomatis setiap 1 jam mengecek tabel `announcement_reads` untuk record dengan `Is_Read = False`.
-   * **Attempt 2:** Jika belum dibaca setelah 24 jam sejak pengumuman dibuat dan `Attempt_Number = 1`, backend mengirim email pengingat ke-2 dan mencatat log di `email_logs`.
-   * **Attempt 3 (Maksimal):** Jika belum dibaca setelah 48 jam dan `Attempt_Number = 2`, backend mengirim email pengingat ke-3 (batas akhir) dan mencatat log.
-   * **Penghentian Otomatis:** Begitu anggota membuka halaman detail pengumuman di UI, frontend memanggil `PUT /api/announcements/:id/read`. Backend memperbarui `Announcement_Reads.Is_Read = True` dan mengisi `Read_At`. Cron job otomatis mengabaikan pengguna ini pada iterasi berikutnya.
+2. **BR-02 (Persetujuan Publikasi Inter-UKM):** Publikasi yang diajukan oleh Anggota/Pengurus ke Hub Inter-UKM (`POST /api/v1/interukm/posts`) disimpan dengan `status_persetujuan = 'Pending'` dan belum tampil di feed publik hingga disetujui oleh Ketua UKM melalui `PATCH /api/v1/interukm/posts/:id/approve` (status berubah menjadi `'Disetujui'`). Jika dibuat langsung oleh Ketua UKM, status otomatis `'Disetujui'`.
+3. **BR-03 (Ketentuan Anti-Spam Email Fatigue):** Notifikasi email hanya dikirim untuk pengumuman yang ditandai "Penting" (`is_important = 1`). Pengumuman biasa cukup ditampilkan pada dashboard anggota.
+4. **Mekanisme Cron Job Email Terjadwal (`UC-12`):**
+   * **Attempt 1:** Saat pengumuman penting dipublikasikan, email pertama langsung dikirim via Nodemailer SMTP.
+   * **Inisialisasi Scheduler:** Cron job (`node-cron`) berjalan otomatis setiap 1 jam mengecek tabel `announcement_reads` untuk record dengan `is_read = 0`.
+   * **Attempt 2:** Jika belum dibaca setelah 24 jam sejak pengumuman dibuat dan `attempt_number = 1`, backend mengirim email pengingat ke-2 dan mencatat log di `email_logs`.
+   * **Attempt 3 (Maksimal):** Jika belum dibaca setelah 48 jam dan `attempt_number = 2`, backend mengirim email pengingat ke-3 (batas akhir) dan mencatat log.
+   * **Penghentian Otomatis:** Begitu anggota membuka halaman detail pengumuman di UI, frontend memanggil `POST /api/v1/announcements/:id/mark-read`. Backend memperbarui `announcement_reads.is_read = 1` dan mengisi `read_at`. Cron job otomatis mengabaikan pengguna ini pada iterasi berikutnya.
 5. **Validasi Batas Unggah File (`NFR-PERF-02`):** Frontend dan Backend memvalidasi ukuran berkas LPJ/dokumen. Jika ukuran file > 10 MB, backend mengembalikan status `400 Bad Request` dengan pesan error `"Ukuran File Melebihi Batas 10 MB"`.
 6. **Mekanisme Soft-Delete Dokumen:** Penghapusan dokumen di Vault Repositori tidak menghapus berkas fisik/row database secara permanen, melainkan mengeksekusi `UPDATE documents SET Is_Deleted = True WHERE ID = ?`. Berkas disembunyikan dari UI normal namun tetap tersimpan untuk kebutuhan audit dan pemulihan.
 
@@ -254,7 +247,7 @@ FROM audit_logs;
   * Tombol `'Kirim Pendaftaran'`
   * Tautan `'Sudah Punya Akun? Login'`
 * **Integrasi API Backend:**
-  * Method & Endpoint: `POST /api/auth/register`
+  * Method & Endpoint: `POST /api/v1/auth/register`
   * Payload Request: `{ nama, email, password, divisi }`
   * Logika Server: Validasi format email/NIM, hash password via Bcrypt (cost >= 10), simpan user dengan `Status_Keanggotaan = 'Menunggu Verifikasi'`.
   * Response Code: `201 Created`
@@ -265,7 +258,7 @@ FROM audit_logs;
 * **Elemen Trigger UI:**
   * Tombol `'Masuk / Login'`
 * **Integrasi API Backend:**
-  * Method & Endpoint: `POST /api/auth/login`
+  * Method & Endpoint: `POST /api/v1/auth/login`
   * Payload Request: `{ email, password }`
   * Logika Server: Cari user berdasarkan email, verifikasi hash password via Bcrypt. Jika valid, terbitkan JWT (expiry 24 jam) berisi payload `{ userId, role, status }`.
   * Response Code: `200 OK` (Valid) / `401 Unauthorized` (Kredensial Salah).
@@ -299,7 +292,7 @@ FROM audit_logs;
   * Sidebar Link `'Hub Inter-UKM'`
   * Header Icon `'Profil Saya'`
 * **Integrasi API Backend:**
-  * Endpoint Kartu Click: `PUT /api/announcements/:id/read` (Header: `Bearer <JWT>`)
+  * Endpoint Kartu Click: `POST /api/v1/announcements/:id/mark-read` (Header: `Bearer <JWT>`)
   * Logika Server: Update `Announcement_Reads.Is_Read = True` dan `Read_At = NOW()`.
   * Response Code: `200 OK`
   * State Transition UI: Buka `FRAME-05` (Detail Pengumuman) & bersihkan indikator unread badge.
@@ -311,9 +304,9 @@ FROM audit_logs;
   * Tombol `'Publikasikan'` (Is_Important checked/unchecked)
   * Tombol `'Batal / Batal Simpan'`
 * **Integrasi API Backend:**
-  * Method & Endpoint: `POST /api/announcements`
+  * Method & Endpoint: `POST /api/v1/announcements/manage`
   * Payload Request: `{ judul, isi, is_important }`
-  * Logika Server: Insert data ke `announcements`. Jika `is_important = True`, masukkan job email Attempt-1 ke BullMQ Queue & catat log di `email_logs`.
+  * Logika Server: Insert data ke `announcements`. Jika `is_important` bernilai true, kirim email Attempt-1 via Nodemailer SMTP & catat log di `email_logs`.
   * Response Code: `201 Created`
   * State Transition UI: Tutup modal & tampilkan success toast.
 
@@ -350,9 +343,9 @@ FROM audit_logs;
 * **Elemen Trigger UI:**
   * Tombol `'Unggah LPJ'` (Pengujian Ukuran File)
 * **Integrasi API Backend:**
-  * Method & Endpoint: `POST /api/documents/upload` (Multipart form-data)
+  * Method & Endpoint: `POST /api/v1/lpj/upload` (Multipart form-data)
   * Validation Logic:
-    * Jika Ukuran File <= 10MB: Simpan fisik ke Cloud Storage, insert row ke `documents` dengan `Status = 'Draft'`, return `201 Created`.
+    * Jika Ukuran File <= 10MB (PDF): Simpan fisik ke `Backend-Express/uploads/`, insert row ke `documents` dengan `status = 'Draft'`, return `201 Created`.
     * Jika Ukuran File > 10MB: Tolak request, return `400 Bad Request` dengan toast error.
 
 #### **FRAME-09: Konsol Admin: Validasi & Approval LPJ Divisi**
@@ -361,7 +354,7 @@ FROM audit_logs;
   * Tombol `'Setujui LPJ'`
   * Tombol `'Minta Revisi'`
 * **Integrasi API Backend:**
-  * Method & Endpoint Setujui: `PATCH /api/documents/:id/status`
+  * Method & Endpoint Setujui: `PATCH /api/v1/lpj-validation/:id/validate`
   * Payload Request: `{ status: 'Approved' }`
   * Logika Server: Update `Documents.Status = 'Approved'` & pindahkan berkas ke Repository Vault. Return `200 OK`.
   * Tombol Revisi: Buka `FRAME-10` (Modal Catatan Revisi).
@@ -371,7 +364,7 @@ FROM audit_logs;
 * **Elemen Trigger UI:**
   * Tombol `'Kirim Catatan Revisi'`
 * **Integrasi API Backend:**
-  * Method & Endpoint: `PATCH /api/documents/:id/status`
+  * Method & Endpoint: `PATCH /api/v1/lpj-validation/:id/validate`
   * Payload Request: `{ status: 'Revisi', catatan_revisi }`
   * Response Code: `200 OK` (Kirim notifikasi revisi ke Koordinator).
 
@@ -404,7 +397,7 @@ FROM audit_logs;
   * Tombol `'Unduh Bundel .ZIP'`
 * **Integrasi API Backend:**
   * Method & Endpoint: `GET /api/v1/documents/bundle?kategori=Sipakamase` (Alias: `GET /api/documents/bundle`)
-  * Logika Server: Query file aktif (`Is_Deleted = False`) sesuai filter kategori, ambil file fisik dari `Backend/uploads/`, lakukan streaming compression `.zip` menggunakan Python `zipfile` + `io.BytesIO` beserta `MANIFEST_ARSIP_SIOMAS.txt`, catat ke `audit_logs`, dan salurkan binary file download ke browser.
+  * Logika Server: Query file aktif (`is_deleted = 0`) sesuai filter kategori, ambil file fisik dari `Backend-Express/uploads/`, lakukan streaming compression `.zip` menggunakan `archiver` beserta `MANIFEST_ARSIP_SIOMAS.txt`, catat ke `audit_logs`, dan salurkan binary file download ke browser.
   * Response Code: `200 OK` (`Content-Type: application/zip`).
 
 #### **FRAME-14: Modal Konfirmasi Soft-Delete Berkas Repositori**
@@ -427,26 +420,23 @@ FROM audit_logs;
   * Tombol `'Publikasikan ke Hub Inter-UKM'`
   * Post Card `'Lihat Detail'`
 * **Integrasi API Backend:**
-  * Click Detail: `GET /api/inter-ukm/posts/:id`
+  * Click Detail: `GET /api/v1/interukm/:id`
   * Click Publikasikan: Buka `FRAME-16` (Modal Approval Ketua UKM).
 
 #### **FRAME-16: Modal Approval Ketua UKM: Verifikasi Publikasi Inter-UKM**
-* **Role:** Admin
+* **Role:** Admin (Ketua UKM)
 * **Elemen Trigger UI:**
-  * Tombol `'Setujui & Siarkan'` (Status_Persetujuan = True)
+  * Tombol `'Setujui & Siarkan'` (`BR-02`)
 * **Integrasi API Backend:**
-  * Method & Endpoint: `POST /api/inter-ukm/posts`
-  * Payload Request: `{ ukm_pengirim, judul, isi_pengumuman, status_persetujuan: true }`
-  * Logika Server: Cek aturan `BR-02`.
-    * Jika `status_persetujuan = true`: Insert ke `interukm_posts`, return `201 Created` & broadcast feed.
-    * Jika `false`: Tolak request, return `403 Forbidden` (`"Perlu Persetujuan Ketua UKM"`).
+  * Pengajuan baru: `POST /api/v1/interukm/posts` (otomatis `Pending` jika Pengurus/Anggota, atau `Disetujui` jika Ketua).
+  * Moderasi Ketua: `PATCH /api/v1/interukm/posts/:id/approve` (ubah status ke `Disetujui` & tampilkan di feed publik) atau `PATCH /api/v1/interukm/posts/:id/reject` (`Ditolak`).
 
 #### **FRAME-17: Konsol Admin: Verifikasi & Manajemen Akses RBAC**
 * **Role:** Admin
 * **Elemen Trigger UI:**
   * Tombol `'Verifikasi & Aktifkan Akun'`
 * **Integrasi API Backend:**
-  * Method & Endpoint: `PATCH /api/users/:id/verify`
+  * Method & Endpoint: `PATCH /api/v1/auth/users/:id/verify`
   * Logika Server: Update `Users.Status_Keanggotaan = 'Aktif'`, memungkinkan pengguna melakukan login.
   * Response Code: `200 OK`.
 
@@ -478,22 +468,17 @@ FROM audit_logs;
 
 ---
 
-## 7. MATRIKS PENGUJIAN SISTEM (TEST CASES & REQUIREMENT TRACEABILITY)
+## 7. MATRIKS PENGUJIAN SISTEM (PLAYWRIGHT 47 TEST CASES)
 
-| ID Uji | Ref. Requirement | Skenario Pengujian | Hasil Diharapkan Backend & Frontend |
-| :--- | :--- | :--- | :--- |
-| **TC-01** | FR-01 / UC-01 | Anggota baru mendaftar dengan data lengkap. | Data tersimpan di DB `users` dengan `Status_Keanggotaan = 'Menunggu Verifikasi'`. UI redirect ke status page (`201 Created`). |
-| **TC-02** | FR-01 / RBAC | Admin menekan tombol Verifikasi Akun. | `Status_Keanggotaan` berubah menjadi `'Aktif'`. User dapat login (`200 OK`). |
-| **TC-03** | FR-02 / UC-04 | Pengurus Divisi menambah agenda baru. | Agenda tersimpan di DB `schedules` dan real-time muncul di kalender anggota (`201 Created`). |
-| **TC-04** | FR-03 / UC-12 | Admin mempublikasikan pengumuman. | Indikator unread badge muncul di dashboard anggota tujuan (`201 Created`). |
-| **TC-05** | NFR-PERF-02 | Pengurus mengunggah file LPJ 12.8 MB (>10MB). | Backend menolak file dan mengembalikan status `400 Bad Request`. UI menampilkan error toast. |
-| **TC-06** | UC-09 / UC-10 | Admin menyetujui LPJ dan soft-delete berkas. | Status LPJ menjadi `'Approved'`. Soft-delete mengubah `Is_Deleted = True` di DB (`200 OK`). |
-| **TC-07** | FR-05 / BR-02 | Publikasi Inter-UKM tanpa persetujuan Ketua UKM. | Backend menolak publikasi dengan status `403 Forbidden` (`"Perlu Persetujuan Ketua UKM"`). |
-| **TC-08** | NFR-SEC-01 | Mengakses REST API tanpa Header JWT. | Backend menolak request dengan status `401 Unauthorized`. UI redirect ke login page. |
-| **TC-09** | FR-06 / UC-12 | Pengumuman penting belum dibaca > 24 jam. | Cron job memicu email Attempt-2. Begitu user membuka detail, `Is_Read` menjadi `True` dan cron job berhenti (`200 OK`). |
-| **TC-10** | NFR-PERF-01 | Load testing 100 pengguna aktif bersamaan. | Minimal 95% request direspons dalam waktu < 2 detik pada lingkungan staging. |
+| Kategori Pengujian | Skrip Pengujian (`docs/Testing/tests/`) | Jumlah Test Case | Cakupan Utama |
+| :--- | :--- | :---: | :--- |
+| **Unit Testing** | `unit_testing.spec.ts` | **10** | `hashPassword`/`verifyPassword`, parser `job_desc`, format tanggal WITA, `parseCookies`, `requireRole`, logika `BR-02`, `UC-12` 24/48j, & webhook SMTP. |
+| **Component Testing** | `component_testing.spec.ts` | **8** | `Login`, `Register`, `Pending`/`Unauthorized`, `NotificationBellPopup`, `PDUnggahLPJ`, `KetuaValidasiLPJ`, `KetuaVerifikasiSipakamase`, `PDDelegasi`. |
+| **API Blackbox Testing** | `api_blackbox.spec.ts` | **22** | Validasi input & RBAC `UC-01` s/d `UC-12`, isolasi antar-UKM, batas 10 MB, PDF-only Pengurus, filter `.ZIP` Anggota, Cron & Webhook SMTP. |
+| **Functional E2E (Activity Diagram)** | `functional_activity_diagram.spec.ts` | **7** | Alur UI end-to-end `AD UC-01`, `AD UC-02`, `AD UC-04`, `AD UC-08 & UC-09`, `AD UC-10`, `AD UC-11`, dan `AD UC-12`. |
+| **TOTAL** | | **47** | Seluruh skenario uji terotomasi di `docs/Testing/`. |
 
 ---
 
 ## 8. RINGKASAN & ROADMAP IMPLEMENTASI
-Dokumen PRD ini menyatukan seluruh spesifikasi **UI/UX Frontend (22 Frame/Modal React.js + Vite)** dan **Aturan Teknis Backend (Python Flask Blueprints, SQLAlchemy ORM, PostgreSQL / MySQL 10 Tabel DDL, Background Cron Scheduler Email Attempt 1–3, Kompresi Bundel ZIP, dan System Audit Logs JSON Before/After)**. Dokumen ini menjadi acuan tunggal (*single source of truth*) yang sinkron 100% dengan kode sumber aplikasi SIOMAS.
+Dokumen PRD ini menyatukan seluruh spesifikasi **UI/UX Frontend (22 Frame/Modal React.js 18 + Vite 5)** dan **Aturan Teknis Backend (Node.js + Express.js REST API, Sequelize & `pg` Pool, Neon PostgreSQL 10 Tabel + 1 View, `node-cron` + Nodemailer Email Attempt 1–3, Kompresi Bundel `.ZIP` Archiver, dan System Audit Logs JSONB Before/After)**. Dokumen ini menjadi acuan tunggal (*single source of truth*) yang sinkron dengan kode sumber aplikasi SIOMAS.
