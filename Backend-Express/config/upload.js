@@ -3,15 +3,23 @@ const fs = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
 
-// Ensure uploads directory exists
-const UPLOAD_DIR = path.resolve(__dirname, '..', process.env.UPLOAD_FOLDER || './uploads');
+// Ensure uploads directory exists inside Backend-Express/uploads
+const rawEnvFolder = process.env.UPLOAD_FOLDER && !process.env.UPLOAD_FOLDER.includes('Backend/uploads')
+  ? process.env.UPLOAD_FOLDER
+  : './uploads';
+const UPLOAD_DIR = path.resolve(__dirname, '..', rawEnvFolder);
 if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
 
 // Multer Configuration (Max 10 MB, PDF/DOC/DOCX/JPG/PNG/ZIP)
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
+  destination: (req, file, cb) => {
+    if (!fs.existsSync(UPLOAD_DIR)) {
+      fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    }
+    cb(null, UPLOAD_DIR);
+  },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     const uid = crypto.randomBytes(16).toString('hex');

@@ -170,6 +170,25 @@ function formatTimeOnlyWita(rawTimeStr, fallbackDateObj = null) {
   return '09:00 WITA';
 }
 
+function calculateNextEmailReminderAttempt({ maxAttempt = 0, elapsedHours = 0, isRead = false, lastStatus = 'Terkirim', forceNow = false }) {
+  if (isRead) return { shouldSend: false, nextAttempt: null, reason: 'ALREADY_READ' };
+  if (lastStatus === 'Gagal') return { shouldSend: false, nextAttempt: null, reason: 'LAST_ATTEMPT_FAILED' };
+  if (maxAttempt >= 3) return { shouldSend: false, nextAttempt: null, reason: 'MAX_ATTEMPT_REACHED' };
+  if (maxAttempt === 0) return { shouldSend: true, nextAttempt: 1, reason: 'INITIAL_ATTEMPT_1' };
+  if (maxAttempt === 1 && (elapsedHours >= 24 || forceNow)) {
+    return { shouldSend: true, nextAttempt: 2, reason: 'REMINDER_24H_ATTEMPT_2' };
+  }
+  if (maxAttempt === 2 && (elapsedHours >= 48 || forceNow)) {
+    return { shouldSend: true, nextAttempt: 3, reason: 'REMINDER_48H_ATTEMPT_3' };
+  }
+  return { shouldSend: false, nextAttempt: null, reason: 'WAITING_INTERVAL' };
+}
+
+function mapSmtpWebhookStatus(rawEventOrStatus) {
+  const rawEvt = String(rawEventOrStatus || 'Terkirim').trim().toUpperCase();
+  return ['BOUNCED', 'FAILED', 'DROPPED', 'GAGAL', 'REJECTED'].includes(rawEvt) ? 'Gagal' : 'Terkirim';
+}
+
 module.exports = {
   hashPassword,
   verifyPassword,
@@ -179,6 +198,8 @@ module.exports = {
   formatUserRow,
   recordAuditLog,
   formatDateOnlyId,
-  formatTimeOnlyWita
+  formatTimeOnlyWita,
+  calculateNextEmailReminderAttempt,
+  mapSmtpWebhookStatus
 };
 
