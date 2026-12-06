@@ -30,7 +30,7 @@ flowchart TD
 
     subgraph Tier3["3. Data Layer (Database & Storage Tier)"]
         NEON[("Neon Cloud Serverless PostgreSQL\n(siomas_db — 10 Tabel + Audit View)")]
-        STORAGE[("Document Vault Storage\n(uploads/ • Maks. 10MB/file)")]
+        STORAGE[("Document Vault Storage\n(Backend-Express/uploads/ • Maks. 10MB)")]
     end
 
     UI <-->|"HTTPS / JSON REST API"| API
@@ -49,8 +49,7 @@ flowchart TD
    - **Node.js + Express.js REST API** (`Backend-Express/server.js`) sebagai *engine* utama sesuai Gambar 6.1 SRS.
    - Autentikasi **JWT (JSON Web Token)** via Header `Authorization: Bearer <token>`, Cookie `siomas_token`, maupun query `?token=`, ditambah hashing password **Bcrypt**.
    - **Isolasi Data Per-UKM**: Akun **Ketua UKM**, **Pengurus Divisi**, dan **Anggota UKM** otomatis difilter berdasarkan organisasi UKM masing-masing (kecuali pada **Hub Inter-UKM** yang bersifat lintas UKM).
-   - **Email Reminder Scheduler (`UC-12`)**: Job terjadwal (`node-cron`) untuk pengiriman pengumuman & pengingat otomatis **Attempt 1 (Saat Publikasi)**, **Attempt 2 (+24 Jam)**, dan **Attempt 3 (+48 Jam)** bagi anggota yang belum membaca pengumuman (*auto-stop* ketika sudah dibaca), dilengkapi endpoint webhook `/api/v1/webhooks/email-status`.
-   - *(Opsional)* Tersedia juga modul fallback Python Flask di direktori `Backend/` yang terhubung ke database Neon yang sama.
+   - **Email Reminder Scheduler (`UC-12`)**: Job terjadwal (`node-cron`) untuk pengiriman pengumuman & pengingat otomatis **Attempt 1 (Saat Publikasi)**, **Attempt 2 (+24 Jam)**, dan **Attempt 3 (+48 Jam)** bagi anggota yang belum membaca pengumuman (*auto-stop* ketika sudah dibaca), dilengkapi endpoint webhook `/api/v1/notifications/email/webhook`.
 3. **Data Layer (Neon Cloud Serverless PostgreSQL)**:
    - Menggunakan **Neon Cloud PostgreSQL (`siomas_db`)** sehingga **seluruh anggota tim pengembang berbagi database cloud yang sama secara *real-time*** tanpa perlu instalasi MySQL/PostgreSQL lokal.
 
@@ -61,24 +60,24 @@ flowchart TD
 | Kode | Nama Use Case | Aktor Utama | Endpoint Utama |
 | :--- | :--- | :--- | :--- |
 | **UC-01** | Registrasi & Autentikasi Pengguna (JWT + Bcrypt) | Semua Aktor | `POST /api/v1/auth/register`, `POST /api/v1/auth/login` |
-| **UC-02** | Manajemen Profil & Isolasi Organisasi UKM | Semua Aktor | `GET /api/v1/profile`, `PUT /api/v1/profile` |
-| **UC-03** | Konfigurasi Hak Akses Peran (RBAC Matrix & Users) | Ketua UKM | `GET/PUT /api/v1/rbac/matrix`, `GET/PUT/DELETE /api/v1/users` |
-| **UC-04** | Lihat Kalender & Detail Kegiatan UKM | Semua Aktor | `GET /api/v1/schedules` |
-| **UC-05** | Kelola Jadwal Kegiatan & Deteksi Konflik Jadwal | Pengurus Divisi, Ketua UKM | `POST /api/v1/schedules`, `PUT/DELETE /api/v1/schedules/:id` |
-| **UC-06** | Unggah & Revisi Dokumen LPJ / SPJ Sipakamase | Pengurus Divisi | `POST /api/v1/documents`, `POST /api/v1/documents/:id/revise` |
-| **UC-07** | Delegasi Tugas, Presensi Kehadiran & Dasbor Koordinator | Semua Aktor | `PUT /api/v1/schedules/:id/rsvp`, `GET /api/v1/coordinator/stats` |
-| **UC-08** | Publikasi Pengumuman Berprioritas & Target Audiens | Pengurus Divisi, Ketua UKM | `GET/POST /api/v1/announcements`, `POST /api/v1/announcements/:id/read` |
-| **UC-09** | Validasi LPJ & Verifikasi Berkas SPJ Sipakamase | Ketua UKM | `PUT /api/v1/documents/:id/validate`, `PUT /api/v1/documents/:id/verify-spj` |
-| **UC-10** | Repository Vault & Unduh Bundel `.ZIP` LPJ + SPJ | Semua Aktor | `GET /api/v1/documents/:id/download`, `GET /api/v1/documents/bundle-zip` |
-| **UC-11** | Hub Inter-UKM (Papan Informasi & Kolaborasi Lintas UKM) | Ketua UKM, Pengurus Divisi | `GET/POST /api/v1/interukm`, `PUT/DELETE /api/v1/interukm/:id` |
-| **UC-12** | Log Pengiriman Email Terjadwal (Attempt 1–3) & Audit Trail | Ketua UKM | `GET /api/v1/email-logs`, `POST /api/v1/email-logs/trigger-reminders`, `GET /api/v1/audit-logs` |
+| **UC-02** | Manajemen Profil & Direktori Jobdesk | Semua Aktor | `GET /api/v1/profile`, `PUT /api/v1/profile`, `GET /api/v1/profile/jobdesks` |
+| **UC-03** | Verifikasi Akun & Manajemen RBAC Anggota | Ketua UKM | `GET /api/v1/auth/users`, `PATCH /api/v1/auth/users/:id/verify`, `PUT/DELETE /api/v1/auth/users/:id` |
+| **UC-04** | Lihat Kalender & Detail Kegiatan UKM | Semua Aktor | `GET /api/v1/schedules`, `GET /api/v1/schedules/:id` |
+| **UC-05** | Kelola Jadwal Kegiatan & Deteksi Konflik | Pengurus Divisi, Ketua UKM | `POST /api/v1/schedules`, `PUT/DELETE /api/v1/schedules/:id` |
+| **UC-06** | Unggah & Revisi Dokumen LPJ / SPJ Sipakamase | Pengurus Divisi | `POST /api/v1/lpj/upload`, `PUT /api/v1/lpj/:id`, `POST /api/v1/sipakamase/upload` |
+| **UC-07** | Delegasi Tugas, Presensi & Dasbor Koordinator | Pengurus Divisi, Anggota | `POST /api/v1/notifications/delegation`, `GET /api/v1/attendance/summary`, `GET /api/v1/notifications/dashboard-stats` |
+| **UC-08** | Publikasi Pengumuman Berprioritas & Status Baca | Pengurus Divisi, Ketua, Anggota | `GET /api/v1/announcements`, `POST /api/v1/announcements/manage`, `POST /api/v1/announcements/:id/mark-read` |
+| **UC-09** | Validasi LPJ & Verifikasi Berkas SPJ Sipakamase | Ketua UKM | `PATCH /api/v1/lpj-validation/:id/validate`, `PATCH /api/v1/sipakamase/:id/verify` |
+| **UC-10** | Repository Vault & Unduh Bundel `.ZIP` | Semua Aktor | `GET /api/v1/documents`, `GET /api/v1/documents/:id/download`, `GET /api/v1/documents/bundle` |
+| **UC-11** | Hub Inter-UKM & Moderasi Kolaborasi (`BR-02`) | Semua Aktor Aktif | `GET /api/v1/interukm/feed`, `POST /api/v1/interukm/posts`, `PATCH /api/v1/interukm/posts/:id/approve` |
+| **UC-12** | Email Cron 24/48j, Webhook SMTP & Audit Log | Sistem, Ketua UKM | `GET /api/v1/notifications/email/logs`, `POST /api/v1/notifications/email/run-scheduler`, `GET /api/v1/notifications/audit-logs` |
 
 ---
 
 ## Struktur Direktori Proyek
 
 ```text
-siomas-flask/
+siomas/
 ├── Backend-Express/               # [UTAMA] Server Tier — Node.js + Express.js REST API (Modular)
 │   ├── config/
 │   │   ├── database.js            # Koneksi Neon Cloud PostgreSQL (pg Pool + Sequelize ORM)
@@ -98,6 +97,7 @@ siomas-flask/
 │   │   ├── documentRoutes.js      # UC-06, UC-09, UC-10: LPJ, Sipakamase, Vault & Bundel .ZIP
 │   │   ├── interukmRoutes.js      # UC-11: Hub Inter-UKM & Kolaborasi Lintas UKM (BR-02)
 │   │   └── notificationRoutes.js  # UC-07 & UC-12: Statistik, Log Email, Scheduler, Webhook & Audit
+│   ├── uploads/                   # Penyimpanan berkas unggahan LPJ, SPJ, & lampiran Inter-UKM
 │   ├── server.js                  # Entry point utama yang merangkai middleware & seluruh routes
 │   ├── package.json               # Dependensi Node.js (express, sequelize, pg, jsonwebtoken, dll.)
 │   └── .env                       # Konfigurasi koneksi Neon Cloud PostgreSQL & JWT Secret
@@ -106,16 +106,16 @@ siomas-flask/
 │   ├── public/manifest.json       # Konfigurasi Progressive Web App (PWA)
 │   ├── css/                       # Stylesheet utama + Media Queries Responsive (Desktop/Tablet/HP)
 │   └── src/
-│       ├── api.js                 # Helper HTTP Client & manajemen token/cookie otomatis
-│       ├── pages/                 # Halaman Login, Register, dan Portal Role-Based
+│       ├── App.jsx                # Routing utama berbasis role & proteksi akses
+│       ├── services/
+│       │   └── api.js             # Helper HTTP Client & manajemen token/cookie otomatis
 │       └── components/
-│           ├── anggota/           # Modul UI Anggota UKM (5 Tab)
-│           ├── pengurus/          # Modul UI Pengurus Divisi (7 Tab)
-│           └── ketua/             # Modul UI Ketua UKM (9 Tab)
-├── Backend/                       # [OPSIONAL] Modul alternatif Python Flask + Skrip Migrasi Neon
-│   ├── app.py                     # Server Flask alternatif (port 5000)
-│   └── migrate_to_neon.py         # Skrip migrasi & sinkronisasi skema + seed ke Neon PostgreSQL
+│           ├── Login.jsx / Register.jsx / Pending.jsx / Unauthorized.jsx
+│           ├── anggota/           # Modul UI Anggota UKM
+│           ├── pengurusDivisi/    # Modul UI Pengurus Divisi
+│           └── ketua/             # Modul UI Ketua UKM / Admin
 ├── PRD_SIOMAS_Full_Spec.md        # Dokumentasi Spesifikasi Teknis & 12 Use Case Lengkap
+├── PANDUAN_TESTING_SIOMAS.md      # Panduan Pengujian Otomatis Playwright
 ├── SRS_SIOMAS_FASE2_REVISI (2) (3).pdf # Dokumen SRS Fase 2 Revisi
 └── README.md                      # Dokumentasi Utama Proyek
 ```
@@ -153,7 +153,7 @@ npm install
 npm run dev
 ```
 
-Aplikasi web dapat diakses melalui browser di **`http://localhost:5173`**.
+Aplikasi web dapat diakses melalui browser di **`http://localhost:3000`**.
 
 ---
 
@@ -165,7 +165,7 @@ Terdapat **3 cara mudah** untuk mengakses dan menguji endpoint REST API SIOMAS:
    - Buka **`http://127.0.0.1:5000/apidocs`** di browser.
    - Dokumentasi lengkap seluruh endpoint tersedia beserta tombol **Try it out** dan **Authorize** (Bearer JWT).
 2. **Langsung di Browser (Cookie Session Otomatis)**:
-   - Login terlebih dahulu melalui web **`http://localhost:5173`** atau melalui Swagger `/api/v1/auth/login`.
+   - Login terlebih dahulu melalui web **`http://localhost:3000`** atau melalui Swagger `/api/v1/auth/login`.
    - Server otomatis menyimpan cookie `siomas_token`, sehingga Anda dapat membuka URL seperti **`http://127.0.0.1:5000/api/v1/profile`** atau **`http://127.0.0.1:5000/api/v1/schedules`** langsung di tab browser.
 3. **Health Check Publik (Tanpa Login)**:
    - Buka **`http://127.0.0.1:5000/api/v1/health`** untuk memeriksa status koneksi server Express.js dan database Neon Cloud PostgreSQL.
@@ -206,13 +206,13 @@ Setiap Ketua UKM hanya melihat dokumen LPJ/SPJ, jadwal internal, manajemen akses
 
 ## Skema Database Cloud (Neon PostgreSQL — 10 Tabel + 1 View)
 
-1. **`users`** — Data pengguna, peran (`Anggota UKM`, `Pengurus Divisi`, `Ketua UKM`), organisasi `ukm`, `divisi`, dan status aktif.
-2. **`permissions`** — Daftar 9 kode izin operasional (`VIEW_SCHEDULE`, `MANAGE_SCHEDULE`, `UPLOAD_LPJ_SPJ`, `VALIDATE_LPJ_SPJ`, `PUBLISH_ANNOUNCEMENT`, `MANAGE_USERS_RBAC`, `ACCESS_INTERUKM_HUB`, `VIEW_AUDIT_EMAIL_LOGS`, `MANAGE_TASK_DELEGATION`).
-3. **`role_permissions`** — Pemetaan matriks RBAC antara peran dan kode izin (`UC-03`).
-4. **`schedules`** — Jadwal kegiatan, rapat, penugasan kepanitiaan (`assigned_to`), serta status presensi/kehadiran (`attendance_status`) (`UC-04`, `UC-05`, `UC-07`).
-5. **`documents`** — Berkas LPJ & SPJ Sipakamase, versi revisi (`revision_number`), status validasi, dan rincian anggaran (`rab_anggaran`, `realisasi_anggaran`) (`UC-06`, `UC-09`, `UC-10`).
-6. **`announcements`** — Pengumuman berprioritas (`Normal`, `Penting`, `Mendesak / Urgent`) dan target audiens (`UC-08`).
-7. **`announcement_reads`** — Pencatatan waktu baca pengumuman per anggota untuk menghentikan pengingat email otomatis (`UC-08`, `UC-12`).
-8. **`email_logs`** — Log pengiriman email pengumuman dan pengingat terjadwal (`Attempt 1`, `Attempt 2`, `Attempt 3`) beserta status *delivery* (`UC-12`).
-9. **`interukm_posts`** — Publikasi program kolaborasi, peminjaman inventaris, dan undangan lintas UKM (`UC-11`).
-10. **`audit_logs`** & View **`system_audit_logs`** — Rekam jejak perubahan data kritis dengan *JSON Before/After State* (`old_value` & `new_value`) serta alamat IP (`UC-12`).
+1. **`users`** — Data pengguna (`name`, `email`, `password_hash`, `role`, `job_desc`, `status_keanggotaan`).
+2. **`permissions`** — Daftar 9 kode izin operasional (`nama_akses`, `deskripsi`).
+3. **`role_permissions`** — Pemetaan matriks RBAC antara `role_name` dan `permission_id` (`UC-03`).
+4. **`schedules`** — Jadwal kegiatan (`judul_kegiatan`, `kategori`, `waktu`, `lokasi`, `keterangan`, `divisi_id`) (`UC-04`, `UC-05`, `UC-07`).
+5. **`documents`** — Berkas LPJ & SPJ Sipakamase (`nama_berkas`, `kategori`, `path_file`, `status`, `is_deleted`, `uploaded_by`, `approved_by`) (`UC-06`, `UC-09`, `UC-10`).
+6. **`announcements`** — Pengumuman berprioritas (`judul`, `isi`, `is_important`) (`UC-08`).
+7. **`announcement_reads`** — Pencatatan waktu baca (`announcement_id`, `user_id`, `is_read`, `read_at`) untuk menghentikan pengingat email otomatis (`UC-08`, `UC-12`).
+8. **`email_logs`** — Log pengiriman email pengingat terjadwal (`announcement_id`, `user_id`, `attempt_number`, `sent_at`, `status_pengiriman` `'Terkirim'`/`'Gagal'`) (`UC-12`).
+9. **`interukm_posts`** — Publikasi program kolaborasi lintas UKM (`ukm_pengirim`, `judul`, `isi_pengumuman`, `status_persetujuan`, `created_by`, `approved_by`) (`UC-11`).
+10. **`audit_logs`** & View **`system_audit_logs`** — Rekam jejak perubahan data kritis (`aksi`, `nama_tabel`, `record_id`, `detail_perubahan` `jsonb`, `ip_address`, `created_at`) (`UC-12`).
